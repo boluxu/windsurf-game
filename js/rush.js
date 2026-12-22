@@ -18,7 +18,7 @@ class Rush {
   }
   reset() { this.n = 0; this.pts = 0; this.T = 0; this.ev = null; this.next = 14 + R0() * 14; this.last = ''; this.storm = 0; this.surge = 1; this.bowT = 0; this.near = new Map(); this.wallT = 0; this.wd0 = null; this.wdT = null; this.lane.visible = this.rain.visible = this.whale.visible = this.bow.visible = false; this.inLane = 0; }
   /* 连击：7 秒内接上下一个就往上叠，撞了就断 */
-  hit(name, v, cls) { this.n++; const m = Math.min(10, 1 + Math.floor(this.n / 2)); this.pts += v * m; this.T = 7; this.ui.combo(this.n, name, cls); }
+  hit(name, v, cls) { if (this.mute) return; this.n++; const m = Math.min(10, 1 + Math.floor(this.n / 2)); this.pts += v * m; this.T = 7; this.ui.combo(this.n, name, cls); }
   end(crash) { if (!this.n) return; const n = this.n, p = this.pts; this.n = 0; this.pts = 0; this.T = 0; const rec = p > this.best && n > 2; if (rec) this.best = p; this.ui.end(n, p, rec, crash); }
   start(k, s) {
     const e = { k, t: 0 };

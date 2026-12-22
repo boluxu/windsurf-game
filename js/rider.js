@@ -11,13 +11,15 @@ const canvas = (w, h, f) => { const c = document.createElement('canvas'); c.widt
 const NOSE = -1.71, LEN = 2.93, HW = [.09, .272, .335, .368, .386, .394, .396, .391, .376, .342, .278, .178];
 const boardHW = z => { const q = clamp((z - NOSE) / LEN, 0, 1) * (HW.length - 1), i = Math.min(HW.length - 2, Math.floor(q)), f = q - i, a = HW[Math.max(0, i - 1)], b = HW[i], c = HW[i + 1], d = HW[Math.min(HW.length - 1, i + 2)]; if (q < 1) return HW[1] * Math.pow(q, .42); return b + .5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))); };
 const STRAP = { f: [.25, .56], b: [.18, .93], u: [.3, .14] };
-function boardMesh(pal) {
+/* 对手的板和帆：同色共用一张小图 */
+const TX = {}; function shared(k, lo, w, h, f) { return lo ? TX[k] || (TX[k] = canvas(w / 2, h / 2, c => { c.scale(.5, .5); f(c, w, h); })) : canvas(w, h, f); }
+function boardMesh(pal, lo) {
   const g = new THREE.Group(), N = 60, R = 22, p = [], uv = [], id = [], rock = t => .2 * Math.pow(1 - Math.min(1, t / .5), 2.3) + .012 * Math.pow(t, 6), at = i => { const q = i / N; return q - .13 * Math.sin(q * Math.PI * 2); }; // 两头密一些，轮廓才圆
   for (let i = 0; i <= N; i++) { const t = at(i), z = NOSE + t * LEN, w = boardHW(z) * (i === N ? .8 : 1), th = .066 * Math.pow(Math.sin(Math.PI * clamp(t * .9 + .05, 0, 1)), .33); for (let j = 0; j <= R; j++) { const a = j / R * Math.PI * 2, c = Math.cos(a), q = Math.sin(a), x = Math.sign(c) * Math.pow(Math.abs(c), .5) * w, y = Math.sign(q) * Math.pow(Math.abs(q), .7) * th; p.push(x, y + rock(t), z); uv.push(q >= -.05 ? .5 + x / .42 * .47 : .006, 1 - t); } }
   for (let i = 0; i < N; i++) for (let j = 0; j < R; j++) { const a = i * (R + 1) + j, b = a + 1, c = a + R + 1, d = c + 1; id.push(a, b, c, b, d, c); }
   const cap = (i, f) => { const o = p.length / 3, b = i * (R + 1); let y = 0; for (let j = 0; j < R; j++) y += p[(b + j) * 3 + 1] / R; p.push(0, y, p[b * 3 + 2]); uv.push(.5, 1 - at(i)); for (let j = 0; j < R; j++) f ? id.push(o, b + j, b + j + 1) : id.push(o, b + j + 1, b + j); }; cap(0, true); cap(N, false);
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(id); geo.computeVertexNormals();
-  const tex = canvas(512, 1788, (c, w, h) => {
+  const tex = shared('b' + pal.a + pal.b, lo, 512, 1788, (c, w, h) => {
     const X = x => (.5 + x / .42 * .47) * w, Z = z => (z - NOSE) / LEN * h, pg = (col, ...q) => { c.fillStyle = col; c.beginPath(); q.forEach(([x, z], i) => c[i ? 'lineTo' : 'moveTo'](X(x), Z(z))); c.fill(); };
     const px = w * .47 / .42, ru = (k, z, x, f) => { c.save(); c.translate(X(k * x), Z(z)); c.rotate(k > 0 ? -Math.PI / 2 : Math.PI / 2); f(); c.restore(); }; // px：一米是多少像素；ru：沿着板边写字，从外侧看是正的
     c.fillStyle = '#fdfdfb'; c.fillRect(0, 0, w, h); c.lineJoin = 'round';
@@ -42,7 +44,7 @@ function boardMesh(pal) {
 }
 
 class Rig {
-constructor(pal, lo) { this.pal = pal; this.g = new THREE.Group(); this.g.rotation.order = 'ZXY'; this.nu = lo ? 8 : 24; this.nv = lo ? 12 : 42; this.build(); }
+constructor(pal, lo) { this.pal = pal; this.g = new THREE.Group(); this.g.rotation.order = 'ZXY'; this.lo = lo; this.nu = lo ? 8 : 24; this.nv = lo ? 12 : 42; this.build(); }
   /* T293 One Design 5.8：前缘 4.32 米、帆杆 1.90 米，照用户给的产品图：上半橙、下半透明白膜、白帆骨、宽平帆顶、斜帆脚 */
   build() {
     if (this.area) return; this.area = 5.8; this.g.clear(); this.Lm = 4.32; this.Lb = 1.82; this.bh = 1.25; this.foot = .12; this.bat = [.155, .335, .49, .63, .773, .916]; // 前缘处的高度，向后各抬高约 5%
@@ -55,7 +57,7 @@ constructor(pal, lo) { this.pal = pal; this.g = new THREE.Group(); this.g.rotati
     const nu = this.nu, nv = this.nv, geo = this.geo = new THREE.BufferGeometry(), uv = [], id = [];
     for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) uv.push(i / nu, j / nv); for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1; id.push(a, b, c, b, d, c); }
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((nu + 1) * (nv + 1) * 3), 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(id);
-    const pal = this.pal; this.tex = this.tex || canvas(1024, 2048, (c, w, h) => { // u：前缘到帆尾；v：帆脚到帆顶
+    const pal = this.pal; this.tex = this.tex || shared('s' + pal.a, this.lo, 1024, 2048, (c, w, h) => { // u：前缘到帆尾；v：帆脚到帆顶
       c.clearRect(0, 0, w, h); const P = (col, al, ...q) => { c.globalAlpha = al; c.fillStyle = col; c.beginPath(); q.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x * w, (1 - y) * h)); c.closePath(); c.fill(); }, L = (col, lw, ...q) => { c.globalAlpha = 1; c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); q.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x * w, (1 - y) * h)); c.stroke(); }, B = this.bat, by = (i, u) => i ? B[i] + .05 * u : lerp(B[0], .012, u), O = pal.a;
       /* 透明白膜，中间偏蓝，四周是加强网格 */
       { const gr = c.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, 'rgba(176,200,218,.52)'); gr.addColorStop(.6, 'rgba(214,227,236,.40)'); gr.addColorStop(1, 'rgba(244,247,249,.62)'); c.globalAlpha = 1; c.fillStyle = gr; c.fillRect(0, 0, w, h); }
@@ -118,7 +120,7 @@ function dress(h, pal) {
 class Rider {
   constructor(scene, o) {
     o = o || {}; const pal = Object.assign({ a: '#f0701a', b: '#60738f', c: '#ffffff', n: 'AU 45' }, o.pal), lo = !!o.lo; this.lo = lo;
-    this.root = new THREE.Group(); scene.add(this.root); this.board = boardMesh(pal); this.root.add(this.board); this.rig = new Rig(pal, lo); this.rig.g.position.set(0, .15, MASTZ); this.root.add(this.rig.g); this.theta = 0; this.psi = 0; this.phi = 0; this.sheen = 0;
+    this.root = new THREE.Group(); scene.add(this.root); this.board = boardMesh(pal, this.lo); this.root.add(this.board); this.rig = new Rig(pal, lo); this.rig.g.position.set(0, .15, MASTZ); this.root.add(this.rig.g); this.theta = 0; this.psi = 0; this.phi = 0; this.sheen = 0;
     const mat = this.skin = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .56, clearcoat: 0, clearcoatRoughness: .22, sheen: .25, sheenRoughness: .5, sheenColor: new THREE.Color('#ff8a5c') }); if (pal.skin) mat.color.set(pal.skin);
     mat.onBeforeCompile = h => { h.fragmentShader = h.fragmentShader.replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\n#if NUM_DIR_LIGHTS > 0\n{ float nl=dot(normal,directionalLights[0].direction); reflectedLight.directDiffuse+=directionalLights[0].color*diffuseColor.rgb*vec3(.13,.035,.012)*smoothstep(-.45,.1,nl)*smoothstep(.55,.05,nl); reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.62,.58,.55)*(1.-.75*smoothstep(-.1,.6,nl)); }\n#endif'); if (pal.shirt) dress(h, pal); }; if (pal.shirt) mat.customProgramCacheKey = () => 'dress'; // 明暗交界处的皮下散射
     const bones = BN.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false; return b; }), I = BN.map(() => new THREE.Matrix4()); this.bone = {}; BN.forEach((n, i) => this.bone[n] = bones[i]);
@@ -174,7 +176,7 @@ class Rider {
     const dl = clamp(s.delta / 95, 0, 1);
     if (S === 'sail' && !tack && !flip) {
       const feet = m && m.type === 'gybe' && m.stage === 1; this.stance(s, F, B, feet, dk); const PF = P['f' + fr], PB = P['f' + bk], mx = sd * (PF.x + PB.x) / 2, mz = (PF.z + PB.z) / 2;
-      const lean = clamp(s.L * (s.hook ? .82 : .68) + .06 + s.bx * sd * .3 * (1 - s.plane * .4) - s.bal * .6, -.6, 1.2) * lerp(1, .55, dl), sq = .82 - .1 * s.plane - (s.cr || 0) * .26 - Math.abs(s.bx) * .05 - (feet ? .1 : 0), cz = mz - .02 + s.rk * -.05 + (s.tn || 0) * sd * .05;
+      const lean = clamp(s.L * (s.hook ? .82 : .68) + .06 + (this.pk || 0) * .24 + s.bx * sd * .3 * (1 - s.plane * .4) - s.bal * .6, -.6, 1.2) * lerp(1, .55, dl), sq = .82 - .1 * s.plane - (s.cr || 0) * .26 - Math.abs(s.bx) * .05 - (feet ? .1 : 0), cz = mz - .02 + s.rk * -.05 + (s.tn || 0) * sd * .05;
       T.pel.set(sd * (mx * .85 + Math.sin(lean) * sq) + sd * .05 * (1 - dl), dk + Math.cos(lean) * sq, cz + .04); const tl = lean * .78 - .05; T.nk.set(T.pel.x + sd * Math.sin(tl) * .5, T.pel.y + Math.cos(tl) * .5, T.pel.z - .04 - s.rk * .08);
       rig.boom(lerp(.24, .1, dl), sd, HF); rig.boom(lerp(.52, .4, dl), sd, HB); gripF = gripB = 1; this.tf.set(-sd * lerp(1, .35, dl), 0, -lerp(.35, 1, dl));
       if (this.gk > .01) { // 滑行：脚进脚套，脚、髋、肩连成一条斜线倒向上风，手臂伸直，体重挂在腰钩上
@@ -187,7 +189,7 @@ class Rider {
     } else if (tack) { // 绕桅
       const p = clamp(m.p, 0, 1), a = smooth(0, 1, p) * Math.PI, cx = Math.cos(a) * sd, cz = -Math.sin(a);
       F.set(cx * .16 - cz * .1, dk, MASTZ + cz * .3 + .02); B.set(cx * .2 + cz * .12, dk, MASTZ + cz * .28 + .22 * Math.abs(cx)); T.pel.set(cx * .34, .84, MASTZ + cz * .42 + .06); T.nk.set(cx * .3, 1.36, MASTZ + cz * .38 + .04); rig.mastPt(1.25, HF); rig.mastPt(1.42, HB); if (p > .72) rig.boom(.2, -sd, HB); gripF = gripB = 1; this.tf.set(-cx, 0, -cz); kP = 13;
-    } else if (flip) { const p = clamp(m.p, 0, 1), x = lerp(sd, -sd, smooth(.1, .9, p)); F.set(sd * .04, dk, .84); B.set(-sd * .15, dk, .44); T.pel.set(x * .16, .82, .52); T.nk.set(x * .12, 1.33, .42); rig.mastPt(1.4, HF); if (p < .3) rig.boom(.3, sd, HB); else if (p > .75) rig.boom(.3, -sd, HB); else rig.mastPt(1.2, HB); gripF = gripB = 1; this.tf.set(-x * .3, 0, -1); kP = 12; }
+    } else if (flip) { const p = clamp(m.p, 0, 1), x = lerp(sd, -sd, smooth(.1, .9, p)), q = smooth(.5, .8, p), bk2 = smooth(0, .3, p) * (1 - q); /* 从帆后面绕：在板尾横过中线，再由原来的后脚领着往前站 */ if (p <= .5) { F.set(-sd * .06, dk, .7); B.set(-sd * .16, dk, .97); } else { F.set(-sd * .06, dk, .84); B.set(-sd * .15, dk, .42); } T.pel.set(x * .2, .8 - bk2 * .04, lerp(.56, .74, bk2)); T.nk.set(x * .16, 1.29, lerp(.42, .52, bk2)); rig.mastPt(1.4, HF); if (p < .3) rig.boom(.3, sd, HB); else if (p > .75) rig.boom(.3, -sd, HB); else rig.mastPt(1.2, HB); gripF = gripB = 1; this.tf.set(-x * .3, 0, -1); kP = 12; }
     else if (S === 'fall') {
       const p = Math.min(1.2, s.stT / .75), d = s.fallDir, cat = s.fallKind === 'catapult', R = cat ? 2.6 : 1.25; if (s.stT < dt * 2) this.fallP.copy(P.pel); const x = lerp(this.fallP.x, d * R, Math.min(1, p)), y = Math.max(-.55, lerp(this.fallP.y, -.5, p * p) + Math.sin(Math.min(1, p) * Math.PI) * (cat ? .9 : .18)), z = lerp(this.fallP.z, cat ? -1.6 : .3, Math.min(1, p));
       T.pel.set(x, y, z); T.nk.set(x + d * .42, y + .3 - p * .35, z - (cat ? .3 : 0)); const w = s.t * 9; F.set(x - d * .5, y - .35 + p * .5, z + .2 + Math.sin(w) * .1); B.set(x - d * .45, y - .45 + p * .6, z - .25); HF.set(x + d * .7, y + .75 - p * .3, z + .4); HB.set(x + d * .65, y + .8 - p * .4 + Math.sin(w) * .1, z - .45); this.tf.set(d, -.2, 0); kP = 16;
@@ -213,7 +215,7 @@ class Rider {
     const sd = s.sd, A = Math.abs(s.a) / D, pl = smooth(.35, .8, s.plane), to = (s.tn || 0) * sd, up = smooth(74, 58, A) * (1 - pl * .45), dn = smooth(132, 158, A), rk = (s.rk || 0) * .1, L = (a, b, k) => a + (b - a) * k; let fx = L(.1, STRAP.f[0], pl), fz = L(.1, STRAP.f[1], pl), bx = L(.12, STRAP.b[0], pl), bz = L(.5, STRAP.b[1], pl);
     fx = L(fx, .29, up); fz = L(fz, L(.12, .46, pl), up); bx = L(bx, .27, up); bz = L(bz, L(.56, .86, pl), up); fx = L(fx, .15, dn); fz = L(fz, .42, dn); bx = L(bx, -.1, dn); bz = L(bz, .84, dn);
     if (s.gl || s.alt > 0) { fx = STRAP.f[0]; fz = STRAP.f[1]; bx = STRAP.b[0]; bz = STRAP.b[1]; }
-    else if (sw) { fx = .04; fz = .84; bx = -.15; bz = .44; } // 换脚：后脚上前，成为新的前脚
+    else if (sw) { fx = .05; fz = .66; bx = -.13; bz = .97; } // 两脚往板尾退，给翻过来的帆让出地方
     else { const w = Math.max(0, to), l = Math.max(0, -to); fx += .11 * w - .13 * l; bx += .13 * w - .4 * l; fz += .13 * w - .1 * l - rk; bz += .12 * w - .04 * l - rk; }
     const put = (T, x, z) => { z = clamp(z, -.02, 1.04); const e = boardHW(z) - .085; T.set(sd * clamp(x, -e, e), dk, z); }; put(F, fx, fz); put(B, bx, bz);
   }
@@ -242,7 +244,7 @@ class Rider {
     if (this.rope.visible) span(this.rope, this.ropeA, this.ropeB); if (this.line.visible) { const h = R.worldToLocal(V(0, .055, -.16).applyMatrix4(B.pel.matrixWorld)); span(this.line, this.hookPt, h); span(this.line2, this.hookPt2, h); } this.line2.visible = this.line.visible; this.w = w;
   }
   show(v) { this.root.visible = this.mesh.visible = this.eyes.visible = this.hk.visible = v; }
-  setPal(o) { const pal = Object.assign({ a: '#f0701a', b: '#60738f', c: '#ffffff', n: 'AU 45' }, o); this.root.remove(this.board, this.rig.g); this.board = boardMesh(pal); this.root.add(this.board); this.rig = new Rig(pal, this.lo); this.rig.g.position.set(0, .15, MASTZ); this.root.add(this.rig.g); }
+  setPal(o) { const pal = Object.assign({ a: '#f0701a', b: '#60738f', c: '#ffffff', n: 'AU 45' }, o); this.root.remove(this.board, this.rig.g); this.board = boardMesh(pal, this.lo); this.root.add(this.board); this.rig = new Rig(pal, this.lo); this.rig.g.position.set(0, .15, MASTZ); this.root.add(this.rig.g); }
   dispose(sc) { sc.remove(this.root, this.mesh, this.eyes, this.hk); }
 }
 
